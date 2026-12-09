@@ -61,7 +61,8 @@ function CalendarView() {
           {cal.isFetching && <span className="ml-auto text-xs text-muted">Loading…</span>}
         </div>
         {cal.isError ? <div className="p-4"><ErrorState error={cal.error} /></div> : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-teal-bright" tabIndex={0} role="region" aria-label={`Calendar for ${title}`}>
+            {/* Focusable so keyboard users can scroll it sideways on narrow screens, even in a month with no changes to tab to. */}
             <div className="grid min-w-[700px] grid-cols-7" role="grid" aria-label={title}>
               {/* role="row" with display: contents keeps the CSS grid while giving screen readers rows. */}
               <div role="row" className="contents">

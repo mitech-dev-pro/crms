@@ -10,6 +10,8 @@ import { app, signIn, type Agent } from "./helpers";
 const at = (handle: string) => `${handle}@milifeghana.com`;
 let ama: Agent, kwame: Agent, yaw: Agent, efua: Agent, victor: Agent;
 let dept: Record<string, string>, type: Record<string, string>, kojoId: string;
+/** "YYYY-MM-DD" n days from today, so stand-in dates never fall into the past as time passes. */
+const fromToday = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const userId = async (handle: string) => (await prisma.user.findUniqueOrThrow({ where: { email: at(handle) } })).id;
 
 beforeAll(async () => {
@@ -148,7 +150,7 @@ describe("stand-ins", () => {
   it("lets a stand-in decide the absent approver's stage, recorded on their behalf", async () => {
     // Efua (Head of Claims) is away; Victor (a Line Manager) covers her Department Head stages.
     const victorId = await userId("victor.aggrey-fynn");
-    const created = await efua.post("/api/stand-ins").send({ toUserId: victorId, startsOn: "2026-11-01", endsOn: "2026-12-31", reason: "Annual leave" }).expect(201);
+    const created = await efua.post("/api/stand-ins").send({ toUserId: victorId, startsOn: fromToday(-7), endsOn: fromToday(30), reason: "Annual leave" }).expect(201);
     expect(created.body).toMatchObject({ from: { name: "Efua Asante", role: "deptHead" }, to: { name: "Victor Aggrey-fynn" }, state: "active" });
     expect(to(await mail(), /standing in for Efua Asante/)).toEqual([at("victor.aggrey-fynn")]);
 
@@ -195,14 +197,14 @@ describe("stand-ins", () => {
     const amaId = await userId("ama.mensah");
     const efuaId = await userId("efua.asante");
     // Requesters don't approve, so they can't have a stand-in, or be one.
-    await ama.post("/api/stand-ins").send({ toUserId: kwameId, startsOn: "2026-12-01", endsOn: "2026-12-05" }).expect(400);
-    const notApprover = await kwame.post("/api/stand-ins").send({ toUserId: amaId, startsOn: "2026-12-01", endsOn: "2026-12-05" }).expect(400);
+    await ama.post("/api/stand-ins").send({ toUserId: kwameId, startsOn: fromToday(20), endsOn: fromToday(24) }).expect(400);
+    const notApprover = await kwame.post("/api/stand-ins").send({ toUserId: amaId, startsOn: fromToday(20), endsOn: fromToday(24) }).expect(400);
     expect(notApprover.body.error.fields.toUserId).toMatch(/approves changes/);
     // Only managers arrange cover for someone else.
-    await kwame.post("/api/stand-ins").send({ fromUserId: efuaId, toUserId: kwameId, startsOn: "2026-12-01", endsOn: "2026-12-05" }).expect(403);
-    await yaw.post("/api/stand-ins").send({ fromUserId: kwameId, toUserId: efuaId, startsOn: "2026-12-01", endsOn: "2026-12-05" }).expect(201);
+    await kwame.post("/api/stand-ins").send({ fromUserId: efuaId, toUserId: kwameId, startsOn: fromToday(20), endsOn: fromToday(24) }).expect(403);
+    await yaw.post("/api/stand-ins").send({ fromUserId: kwameId, toUserId: efuaId, startsOn: fromToday(20), endsOn: fromToday(24) }).expect(201);
     // No overlapping cover for the same person.
-    await kwame.post("/api/stand-ins").send({ toUserId: efuaId, startsOn: "2026-12-03", endsOn: "2026-12-10" }).expect(409);
+    await kwame.post("/api/stand-ins").send({ toUserId: efuaId, startsOn: fromToday(22), endsOn: fromToday(29) }).expect(409);
   });
 });
 
