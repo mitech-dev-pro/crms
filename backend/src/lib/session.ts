@@ -1,3 +1,4 @@
+import { PRIVILEGED_ROLES, type Role } from "@crms/shared";
 import type { CookieOptions } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import { env, isProd } from "../config/env";
@@ -13,14 +14,15 @@ import { env, isProd } from "../config/env";
 export const SESSION_COOKIE = "crms_session";
 
 const secret = new TextEncoder().encode(env.JWT_SECRET);
-const maxAgeMs = env.SESSION_HOURS * 60 * 60 * 1000;
+/** How long a sign-in lasts: shorter for admins and super admins (SESSION_HOURS_PRIVILEGED). */
+export const sessionHours = (role: Role) => (PRIVILEGED_ROLES.includes(role) ? env.SESSION_HOURS_PRIVILEGED : env.SESSION_HOURS);
 
-export async function signSession(userId: string, version: number): Promise<string> {
+export async function signSession(userId: string, version: number, role: Role): Promise<string> {
   return new SignJWT({ v: version })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(userId)
     .setIssuedAt()
-    .setExpirationTime(`${env.SESSION_HOURS}h`)
+    .setExpirationTime(`${sessionHours(role) * 60}m`)
     .sign(secret);
 }
 
@@ -40,5 +42,8 @@ export const sessionCookieOptions: CookieOptions = {
   secure: isProd, // HTTPS-only in production; plain http://localhost in dev
   sameSite: "lax", // sent on same-site requests (localhost:3000 → localhost:4000 counts as same-site)
   path: "/",
-  maxAge: maxAgeMs,
+  maxAge: env.SESSION_HOURS * 60 * 60 * 1000,
 };
+
+/** Cookie options for this role's session length (the cookie expires with the token). */
+export const cookieOptionsFor = (role: Role): CookieOptions => ({ ...sessionCookieOptions, maxAge: sessionHours(role) * 60 * 60 * 1000 });

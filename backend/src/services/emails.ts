@@ -110,6 +110,18 @@ export const emails = {
       action: { label: "Open the change", url: changeUrl(c.ref) },
     }),
 
+  override: (to: string[], c: ChangeInfo, by: string, decision: string, stage: string, reason: string) =>
+    compose({
+      to, subject: `Override used: ${c.ref} ${decision} at ${stage} by ${by}`, heading: `A break-glass override was used on ${c.ref}`,
+      blocks: [
+        { kind: "p", text: `${by} (Super Admin) ${decision} the ${stage} stage, which the requester was blocked from deciding. Please check it was justified.` },
+        { kind: "quote", text: reason, by },
+        facts(c),
+      ],
+      action: { label: "Review the change", url: changeUrl(c.ref) },
+      footer: "Sent to Change Managers and administrators whenever the override is used.",
+    }),
+
   comment: (to: string[], c: ChangeInfo, author: string, body: string) =>
     compose({
       to, subject: `New comment on ${c.ref}: ${c.title}`, heading: `${author} commented on ${c.ref}`,

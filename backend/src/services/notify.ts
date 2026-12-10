@@ -68,6 +68,23 @@ export function notifyDecision(ref: string, kind: "approve" | "reject" | "return
   );
 }
 
+/** The super admin used the break-glass override: tell Change Managers and admins (not the person who used it). */
+export function notifyOverride(ref: string, by: { id: string; name: string }, kind: "approve" | "reject" | "return", stage: string, reason: string) {
+  inBackground(
+    (async () => {
+      const l = await load(ref);
+      if (!l) return;
+      const watchers = await prisma.user.findMany({
+        where: { status: "Active", role: { in: ["changeManager", "admin", "superAdmin"] }, id: { not: by.id } },
+        select: { email: true },
+      });
+      const verb = { approve: "approved", reject: "rejected", return: "returned" }[kind];
+      sendMail(emails.override(watchers.map((w) => w.email), l.info, by.name, verb, stage, reason));
+    })(),
+    `override alert for ${ref}`,
+  );
+}
+
 /** A new comment: tell the requester and everyone who decided or commented, except the author. */
 export function notifyComment(ref: string, authorId: string, authorName: string, body: string) {
   inBackground(

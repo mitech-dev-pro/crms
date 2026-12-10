@@ -9,8 +9,10 @@ import { AppError, forbidden, notFound } from "../../lib/errors";
 import { writeAudit } from "../../services/audit";
 import { isoDate, routeFor } from "../../services/routing";
 import { deleteUpload, readUpload, saveUpload } from "../../lib/uploads";
+import { scanBuffer, scanningEnabled } from "../../lib/virus-scan";
+import { log } from "../../middleware/request-log";
 import { detailInclude, listInclude, toDetail, toListItem } from "./dto";
-import { notifyComment, notifyDecision, notifyStageReached } from "../../services/notify";
+import { notifyComment, notifyDecision, notifyOverride, notifyStageReached } from "../../services/notify";
 import { allowedActions, applyDecision, buildSteps, isImplementerOf, pendingStep, standInCover } from "./rules";
 
 type Tx = Prisma.TransactionClient;
@@ -271,6 +273,7 @@ export async function submitChange(u: Actor, ref: string) {
 }
 
 export async function decideChange(u: Actor, ref: string, input: DecisionInput) {
+  let overrideAt: string | null = null; // the stage, if this decision used the break-glass override
   await prisma.$transaction(async (tx) => {
     const c = await loadForAction(tx, ref, u);
     const acts = allowedActions(c, u);
@@ -288,6 +291,7 @@ export async function decideChange(u: Actor, ref: string, input: DecisionInput) 
     const cover = !viaOverride ? standInCover(c, u) : undefined;
 
     const { current, updates, status } = applyDecision(c, input.kind);
+    if (viaOverride) overrideAt = ROLE_LABELS[current.role];
     const now = new Date();
     for (const upd of updates) {
       if (upd.id === current.id) {
@@ -316,6 +320,7 @@ export async function decideChange(u: Actor, ref: string, input: DecisionInput) 
     }, tx);
   });
   notifyDecision(ref, input.kind, u.name, input.comment);
+  if (overrideAt) notifyOverride(ref, u, input.kind, overrideAt, input.comment ?? "");
   return getChange(u, ref);
 }
 
@@ -405,6 +410,7 @@ export async function addAttachments(u: Actor, ref: string, files: UploadedFile[
   if (c.attachments.length + files.length > MAX_ATTACHMENTS_PER_CHANGE) {
     throw new AppError(409, "TOO_MANY_FILES", `A change can have at most ${MAX_ATTACHMENTS_PER_CHANGE} files (it has ${c.attachments.length})`);
   }
+  if (scanningEnabled()) await scanFiles(u, ref, files);
 
   const saved: { key: string; f: UploadedFile }[] = [];
   try {
@@ -443,6 +449,27 @@ export async function getAttachment(u: Actor, ref: string, attachmentId: string)
   const a = await prisma.attachment.findFirst({ where: { id: attachmentId, change: { AND: [{ ref }, visibleTo(u)] } } });
   if (!a) throw notFound("Attachment");
   return { fileName: a.fileName, data: await readUpload(a.storageKey) };
+}
+
+/**
+ * Virus-scans every file before anything is saved. An infected file blocks the whole upload
+ * and is audited. If the scanner is configured but can't answer, uploads are refused
+ * (fail closed) rather than let an unscanned file through.
+ */
+async function scanFiles(u: Actor, ref: string, files: UploadedFile[]) {
+  for (const f of files) {
+    let result;
+    try {
+      result = await scanBuffer(f.buffer);
+    } catch (e) {
+      log("error", "virus scan failed", { ref, file: cleanName(f.originalname), error: e instanceof Error ? e.message : String(e) });
+      throw new AppError(503, "SCAN_UNAVAILABLE", "Files can't be checked for viruses right now, so they weren't uploaded. Try again in a few minutes.");
+    }
+    if (!result.clean) {
+      await writeAudit({ action: `Blocked infected upload: ${cleanName(f.originalname)}`, category: "change", user: u, ref, ip: u.ip, meta: { signature: result.signature } });
+      throw new AppError(400, "INFECTED_FILE", `${cleanName(f.originalname)} failed the virus scan and was not uploaded.`);
+    }
+  }
 }
 
 /** Display name: no folders, no control characters, at most 150 characters. */

@@ -3,6 +3,7 @@ import { MulterError } from "multer";
 import { ZodError } from "zod";
 import { isProd } from "../config/env";
 import { AppError } from "../lib/errors";
+import { log } from "./request-log";
 
 // Every error response has the same shape, so the frontend handles them in one place:
 //   { error: { code, message, fields? } }
@@ -16,7 +17,7 @@ export const notFoundHandler: RequestHandler = (req, res) => {
  * Express recognises an error handler by its four arguments.
  * In Express 5, an async route that throws or rejects lands here automatically.
  */
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof ZodError) {
     // Map each issue to its field path, e.g. { title: "Title is required" }.
     // If a field breaks several rules, report the first (usually the most basic) one.
@@ -45,8 +46,13 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
-  console.error(err);
+  // Unexpected: log the details with the request id; the user gets the id to quote.
+  log("error", "unhandled error", { requestId: req.id, method: req.method, path: req.path, error: String(err?.message ?? err), stack: err?.stack });
   res.status(500).json({
-    error: { code: "INTERNAL", message: isProd ? "Something went wrong" : String(err?.message ?? err) },
+    error: {
+      code: "INTERNAL",
+      message: isProd ? `Something went wrong. If it keeps happening, quote reference ${req.id}.` : String(err?.message ?? err),
+      requestId: req.id,
+    },
   });
 };

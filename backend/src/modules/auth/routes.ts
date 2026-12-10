@@ -1,7 +1,8 @@
 import { changePasswordSchema, forgotPasswordSchema, loginSchema, resetPasswordSchema } from "@crms/shared";
 import { Router, type Response } from "express";
 import { prisma } from "../../lib/db";
-import { SESSION_COOKIE, sessionCookieOptions, signSession, verifySession } from "../../lib/session";
+import type { Role } from "@crms/shared";
+import { SESSION_COOKIE, cookieOptionsFor, sessionCookieOptions, signSession, verifySession } from "../../lib/session";
 import { requireAuth } from "../../middleware/auth";
 import { inBackground } from "../../lib/mail";
 import { loginLimiters, resetLimiters } from "../../middleware/rate-limit";
@@ -10,15 +11,15 @@ import { changePassword, getSessionUser, login, requestPasswordReset, resetPassw
 
 export const authRouter = Router();
 
-const setSessionCookie = async (res: Response, userId: string, version: number) =>
-  res.cookie(SESSION_COOKIE, await signSession(userId, version), sessionCookieOptions);
+const setSessionCookie = async (res: Response, user: { id: string; role: Role }, version: number) =>
+  res.cookie(SESSION_COOKIE, await signSession(user.id, version, user.role), cookieOptionsFor(user.role));
 
 // POST /api/auth/login  { email, password }  → SessionUser + session cookie (rate-limited)
 authRouter.post("/login", ...loginLimiters, async (req, res) => {
   // .parse throws a ZodError on bad input; the error handler turns it into a 400.
   const input = loginSchema.parse(req.body);
   const { user, version } = await login(input, req.ip);
-  await setSessionCookie(res, user.id, version);
+  await setSessionCookie(res, user, version);
   res.json(user);
 });
 
@@ -61,6 +62,6 @@ authRouter.get("/me", requireAuth, async (req, res) => {
 // Signs out every other session of this user.
 authRouter.post("/change-password", requireAuth, async (req, res) => {
   const version = await changePassword({ ...req.user!, ip: req.ip }, changePasswordSchema.parse(req.body));
-  await setSessionCookie(res, req.user!.id, version);
+  await setSessionCookie(res, req.user!, version);
   res.json(await getSessionUser(req.user!.id));
 });

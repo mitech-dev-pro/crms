@@ -12,6 +12,12 @@
     "dev:backend": "npm run dev -w @crms/backend",
     "typecheck:shared": "npm run typecheck -w @crms/shared",
     "test:backend": "npm test -w @crms/backend",
-    "test:e2e": "npm test -w @crms/e2e"
+    "test:e2e": "npm test -w @crms/e2e",
+    "typecheck": "npm run typecheck -w @crms/shared && npm run typecheck -w @crms/backend && npm run typecheck -w frontend",
+    "lint": "npm run lint -w frontend",
+    "check": "npm run typecheck && npm run lint && npm run test:backend"
+  },
+  "overrides": {
+    "effect": "3.22.6"
   }
 }

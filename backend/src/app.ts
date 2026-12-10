@@ -4,6 +4,7 @@ import express from "express";
 import helmet from "helmet";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middleware/error";
+import { requestLog } from "./middleware/request-log";
 import { adminRouter } from "./modules/admin/routes";
 import { approvalsRouter } from "./modules/approvals/routes";
 import { auditRouter } from "./modules/audit/routes";
@@ -28,6 +29,7 @@ export function createApp() {
   app.set("trust proxy", env.TRUST_PROXY);
 
   // Middleware runs top to bottom for every request.
+  app.use(requestLog); // request id + one JSON log line per request
   app.use(helmet()); // security headers
   app.use(cors({ origin: env.CORS_ORIGIN, credentials: true })); // let the Next app call us and send cookies
   app.use(express.json({ limit: "1mb" })); // parse JSON bodies into req.body
