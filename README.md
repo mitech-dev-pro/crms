@@ -138,10 +138,34 @@ Open http://localhost:3000. The API runs on http://localhost:4000 (check it at `
 ## Testing
 
 - **API tests** (`npm run test:backend`): send real HTTP requests through the app, against a separate `changehub_test` database that is created, migrated and seeded on every run. Your dev data is never touched.
-- **Browser tests** (`npm run test:e2e`): build the app and start their own API (port 4100) and web server (port 3100) against the test database. Playwright then clicks through real journeys in your installed Chrome: raising and approving a change, access control, the date picker, password reset by emailed link, the discussion, and copying a change.
+- **Browser tests** (`npm run test:e2e`): build the app and start their own API (port 4600) and web server (port 3600) against the test database. Playwright then clicks through real journeys in your installed Chrome: raising and approving a change, access control, the date picker, password reset by emailed link, the discussion, and copying a change.
 - **Accessibility checks** run axe-core on every main screen in light and dark mode and fail on any WCAG 2.1 A/AA problem. Run `A11Y_DEBUG=1 npm run test:e2e` to print each failing element.
 
-The browser tests take a few minutes because they build the frontend first. Stop your own dev servers if ports 3100 or 4100 are in use.
+The browser tests take a few minutes because they build the frontend first. If Windows has reserved those ports (it reserves random ranges at boot), set `E2E_WEB_PORT` and `E2E_API_PORT` to free ones.
+
+## Development workflow
+
+1. **Branch from `main`** for each piece of work, e.g. `feature/stand-in-history` or `fix/calendar-scroll`.
+2. **Before pushing,** run `npm run check` (typecheck, lint, API tests). Run `npm run test:e2e` too when you've changed screens.
+3. **Open a pull request into `main`.** The template asks what changed and how it was tested, and the CI workflow runs everything again on a fresh Linux machine with MySQL.
+4. **Merge when CI is green and someone has reviewed it.** Add a line to `CHANGELOG.md` under "Unreleased".
+5. **Release:** move the Unreleased notes under a version number, tag it (`git tag -a v0.4.0`) and deploy that tag. See [CHANGELOG.md](CHANGELOG.md).
+
+**Automation in `.github/`:**
+
+| Workflow | Runs | Checks |
+| --- | --- | --- |
+| `ci.yml` | every push and pull request | typecheck, lint, all migrations on a fresh MySQL, API tests, browser and accessibility tests |
+| `security.yml` | pull requests, `main`, and every Monday | `npm audit` (production packages), secret scanning (gitleaks), CodeQL code scanning |
+| `dependabot.yml` | weekly | opens pull requests for dependency updates (minor and patch grouped) |
+
+**One-time setup on GitHub** (repository Settings, needs admin rights):
+- **Branches → Add branch protection rule** for `main`:
+  - require a pull request with 1 approval;
+  - require the status checks "Typecheck and lint" and "API, browser and accessibility tests";
+  - require branches to be up to date;
+  - don't allow bypassing.
+- **Code security:** turn on Dependabot alerts, secret scanning and push protection, and code scanning. CodeQL results appear under Security → Code scanning.
 
 ## Email in development
 

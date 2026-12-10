@@ -11,8 +11,10 @@ export const backendDir = path.resolve(path.dirname(fileURLToPath(import.meta.ur
 // would otherwise leak into `next build` (which must run as production).
 const backendEnv = parse(readFileSync(path.join(backendDir, ".env")));
 
-export const API_PORT = 4100;
-export const WEB_PORT = 3100;
+// Away from the dev servers (3000, 4000). Windows (Hyper-V/WSL) reserves random port ranges at boot,
+// e.g. 3001–3100, so these can be overridden with E2E_API_PORT / E2E_WEB_PORT if one is taken.
+export const API_PORT = Number(process.env.E2E_API_PORT ?? 4600);
+export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 3600);
 
 /** DATABASE_URL with "_test" appended to the database name (same one the API tests use). */
 export function testDatabaseUrl() {

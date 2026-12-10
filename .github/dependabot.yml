@@ -1,0 +1,19 @@
+# Dependabot opens pull requests with dependency updates; CI tests each one.
+# Minor and patch updates come grouped, once a week, so they're quick to review.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    # Major versions change APIs; Dependabot still raises them, one per pull request.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

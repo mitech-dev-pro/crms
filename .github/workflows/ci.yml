@@ -1,0 +1,91 @@
+# Runs on every push and pull request. A pull request into main should only be merged
+# when every job here is green (set this up under Settings → Branches → branch protection).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  # Fast feedback: types and lint across every package.
+  static-checks:
+    name: Typecheck and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate -w @crms/backend
+      - run: npm run typecheck
+      - run: npm run lint
+
+  # API tests and browser tests, against a real MySQL on Linux. Linux MySQL treats table
+  # names as case-sensitive, so a migration with a wrong-case table name fails here.
+  tests:
+    name: API, browser and accessibility tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: changehub
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-root-password"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+
+      # The tests read backend/.env; these are throwaway values for this run only.
+      - name: Write backend/.env for CI
+        run: |
+          cp backend/.env.example backend/.env
+          sed -i 's|^DATABASE_URL=.*|DATABASE_URL=mysql://root:ci-root-password@127.0.0.1:3306/changehub|' backend/.env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48)|" backend/.env
+
+      - run: npm run db:generate -w @crms/backend
+
+      # Every migration applied in order to an empty database, exactly as a new
+      # production install would.
+      - name: Apply all migrations to a fresh database
+        run: npx prisma migrate deploy
+        working-directory: backend
+
+      - name: API tests
+        run: npm run test:backend
+
+      - name: Browser and accessibility tests
+        run: npm run test:e2e
+
+      - name: Keep the browser test report if anything failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
